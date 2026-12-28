@@ -16,7 +16,7 @@ pipeline {
 
     environment {
         ECR_REPOSITORY_PREFIX = 'calcify-ai'
-        AWS_CREDENTIALS_ID = '011877214278'
+        AWS_CREDENTIALS_ID = 'aws-2'
         ARGOCD_CREDENTIALS_ID = 'argocd-auth-token'
         ARGOCD_APP_NAME = 'calcify-ai'
     }
