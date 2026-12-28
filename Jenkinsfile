@@ -15,7 +15,7 @@ pipeline {
     }
 
     environment {
-        ECR_REPOSITORY_PREFIX = 'demo-docker/docker-repo'
+        ECR_REPOSITORY = 'demo-docker/docker-repo'
         AWS_CREDENTIALS_ID = 'aws-2'
         ARGOCD_CREDENTIALS_ID = 'argocd-auth-token'
         ARGOCD_APP_NAME = 'calcify-ai'
@@ -64,14 +64,11 @@ pipeline {
                         : "${AWS_REGION:?Set AWS_REGION in Jenkins environment}"
 
                         ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
-                        BACKEND_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY_PREFIX}/backend:${IMAGE_TAG}"
-                        FRONTEND_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY_PREFIX}/frontend:${IMAGE_TAG}"
+                        BACKEND_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:backend-${IMAGE_TAG}"
+                        FRONTEND_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:frontend-${IMAGE_TAG}"
 
                         aws ecr describe-repositories \
-                            --repository-names "${ECR_REPOSITORY_PREFIX}/backend" \
-                            --region "${AWS_REGION}" >/dev/null
-                        aws ecr describe-repositories \
-                            --repository-names "${ECR_REPOSITORY_PREFIX}/frontend" \
+                            --repository-names "${ECR_REPOSITORY}" \
                             --region "${AWS_REGION}" >/dev/null
 
                         aws ecr get-login-password --region "${AWS_REGION}" |
@@ -104,8 +101,8 @@ pipeline {
                             --upsert \
                             --file k8s/argocd-application.yaml
                         argocd app set "${ARGOCD_APP_NAME}" \
-                            --kustomize-image "calcify-ai/backend=${ECR_REGISTRY}/calcify-ai/backend:${IMAGE_TAG}" \
-                            --kustomize-image "calcify-ai/frontend=${ECR_REGISTRY}/calcify-ai/frontend:${IMAGE_TAG}"
+                            --kustomize-image "calcify-ai/backend=${ECR_REGISTRY}/${ECR_REPOSITORY}:backend-${IMAGE_TAG}" \
+                            --kustomize-image "calcify-ai/frontend=${ECR_REGISTRY}/${ECR_REPOSITORY}:frontend-${IMAGE_TAG}"
                         argocd app sync "${ARGOCD_APP_NAME}"
                         argocd app wait "${ARGOCD_APP_NAME}" --sync --health --timeout 300
                     '''
