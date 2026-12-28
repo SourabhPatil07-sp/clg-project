@@ -23,7 +23,7 @@ spec:
     spec:
       containers:
       - name: backend
-        image: ECR_REGISTRY/calcify-ai/backend:IMAGE_TAG
+        image: calcify-ai/backend:latest
         imagePullPolicy: Always
         ports:
         - containerPort: 8000

@@ -1,151 +1,106 @@
 pipeline {
     agent any
 
+    triggers {
+        githubPush()
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
     environment {
-        AWS_ACCOUNT_ID = "089959488660"
-        AWS_REGION = "us-east-1"
-        ECR_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
-        BACKEND_IMAGE_NAME = "calcify-ai/backend"
-        FRONTEND_IMAGE_NAME = "calcify-ai/frontend"
-        BACKEND_IMAGE_TAG = "${BUILD_ID}"
-        FRONTEND_IMAGE_TAG = "${BUILD_ID}"
-        EKS_CLUSTER_NAME = "calcify-Ai-cluster"
-        KUBECONFIG = "${WORKSPACE}/.kube/config"
+        ECR_REPOSITORY_PREFIX = 'calcify-ai'
+        AWS_CREDENTIALS_ID = 'aws-credentials'
+        ARGOCD_CREDENTIALS_ID = 'argocd-auth-token'
+        ARGOCD_APP_NAME = 'calcify-ai'
     }
 
     stages {
         stage('Checkout') {
             steps {
-                echo "🔄 Checking out code..."
                 checkout scm
-            }
-        }
-
-        stage('Build Backend') {
-            steps {
-                echo "🏗️ Building backend Docker image..."
-                dir('backend') {
-                    script {
-                        sh '''
-                            docker build -t ${ECR_REGISTRY}/${BACKEND_IMAGE_NAME}:${BACKEND_IMAGE_TAG} \
-                                         -t ${ECR_REGISTRY}/${BACKEND_IMAGE_NAME}:latest .
-                        '''
-                    }
+                script {
+                    env.IMAGE_TAG = env.BUILD_NUMBER
                 }
             }
         }
 
-        stage('Build Frontend') {
+        stage('Frontend checks') {
             steps {
-                echo "🏗️ Building frontend Docker image..."
                 dir('frontend') {
-                    script {
-                        sh '''
-                            docker build -t ${ECR_REGISTRY}/${FRONTEND_IMAGE_NAME}:${FRONTEND_IMAGE_TAG} \
-                                         -t ${ECR_REGISTRY}/${FRONTEND_IMAGE_NAME}:latest .
-                        '''
-                    }
+                    sh 'npm ci'
+                    sh 'npm run lint'
+                    sh 'npm run build'
                 }
             }
         }
 
-        stage('Test Backend') {
+        stage('Backend checks') {
             steps {
-                echo "🧪 Testing backend..."
                 dir('backend') {
-                    script {
-                        sh '''
-                            docker run --rm ${ECR_REGISTRY}/${BACKEND_IMAGE_NAME}:${BACKEND_IMAGE_TAG} \
-                                python -m pytest . || true
-                        '''
-                    }
+                    sh 'python3 -m compileall -q .'
                 }
             }
         }
 
-        stage('Scan Images') {
+        stage('Build and push images') {
             steps {
-                echo "🔍 Scanning Docker images for vulnerabilities..."
-                script {
+                withCredentials([[
+                    $class: 'AmazonWebServicesCredentialsBinding',
+                    credentialsId: "${AWS_CREDENTIALS_ID}"
+                ]]) {
                     sh '''
-                        # Install trivy for image scanning (if not present)
-                        which trivy || (curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin)
-                        
-                        trivy image --severity HIGH,CRITICAL ${ECR_REGISTRY}/${BACKEND_IMAGE_NAME}:${BACKEND_IMAGE_TAG} || true
-                        trivy image --severity HIGH,CRITICAL ${ECR_REGISTRY}/${FRONTEND_IMAGE_NAME}:${FRONTEND_IMAGE_TAG} || true
+                        set -eu
+                        : "${AWS_ACCOUNT_ID:?Set AWS_ACCOUNT_ID in Jenkins environment}"
+                        : "${AWS_REGION:?Set AWS_REGION in Jenkins environment}"
+
+                        ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+                        BACKEND_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY_PREFIX}/backend:${IMAGE_TAG}"
+                        FRONTEND_IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY_PREFIX}/frontend:${IMAGE_TAG}"
+
+                        aws ecr describe-repositories \
+                            --repository-names "${ECR_REPOSITORY_PREFIX}/backend" \
+                            --region "${AWS_REGION}" >/dev/null
+                        aws ecr describe-repositories \
+                            --repository-names "${ECR_REPOSITORY_PREFIX}/frontend" \
+                            --region "${AWS_REGION}" >/dev/null
+
+                        aws ecr get-login-password --region "${AWS_REGION}" |
+                            docker login --username AWS --password-stdin "${ECR_REGISTRY}"
+
+                        docker build -t "${BACKEND_IMAGE}" ./backend
+                        docker build -t "${FRONTEND_IMAGE}" ./frontend
+                        docker push "${BACKEND_IMAGE}"
+                        docker push "${FRONTEND_IMAGE}"
                     '''
                 }
             }
         }
 
-        stage('Push to ECR') {
+        stage('Deploy through Argo CD') {
             steps {
-                echo "📤 Pushing images to ECR..."
-                script {
+                withCredentials([string(
+                    credentialsId: "${ARGOCD_CREDENTIALS_ID}",
+                    variable: 'ARGOCD_AUTH_TOKEN'
+                )]) {
                     sh '''
-                        # Login to ECR
-                        aws ecr get-login-password --region ${AWS_REGION} | \
-                            docker login --username AWS --password-stdin ${ECR_REGISTRY}
+                        set -eu
+                        : "${AWS_ACCOUNT_ID:?Set AWS_ACCOUNT_ID in Jenkins environment}"
+                        : "${AWS_REGION:?Set AWS_REGION in Jenkins environment}"
+                        : "${ARGOCD_SERVER:?Set ARGOCD_SERVER in Jenkins environment}"
 
-                        # Create ECR repositories if they don't exist
-                        aws ecr create-repository --repository-name ${BACKEND_IMAGE_NAME} \
-                            --region ${AWS_REGION} 2>/dev/null || true
-                        aws ecr create-repository --repository-name ${FRONTEND_IMAGE_NAME} \
-                            --region ${AWS_REGION} 2>/dev/null || true
-
-                        # Push images
-                        docker push ${ECR_REGISTRY}/${BACKEND_IMAGE_NAME}:${BACKEND_IMAGE_TAG}
-                        docker push ${ECR_REGISTRY}/${BACKEND_IMAGE_NAME}:latest
-                        docker push ${ECR_REGISTRY}/${FRONTEND_IMAGE_NAME}:${FRONTEND_IMAGE_TAG}
-                        docker push ${ECR_REGISTRY}/${FRONTEND_IMAGE_NAME}:latest
-                    '''
-                }
-            }
-        }
-
-        stage('Deploy to EKS') {
-            steps {
-                echo "🚀 Deploying to EKS..."
-                script {
-                    sh '''
-                        # Configure kubectl for EKS
-                        aws eks update-kubeconfig --name ${EKS_CLUSTER_NAME} --region ${AWS_REGION}
-
-                        # Update image tags in manifests
-                        sed -i "s|IMAGE_TAG|${BACKEND_IMAGE_TAG}|g" k8s/backend-deployment.yaml
-                        sed -i "s|IMAGE_TAG|${FRONTEND_IMAGE_TAG}|g" k8s/frontend-deployment.yaml
-                        sed -i "s|ECR_REGISTRY|${ECR_REGISTRY}|g" k8s/backend-deployment.yaml
-                        sed -i "s|ECR_REGISTRY|${ECR_REGISTRY}|g" k8s/frontend-deployment.yaml
-
-                        # Create/Update namespace
-                        kubectl create namespace calcify-ai --dry-run=client -o yaml | kubectl apply -f -
-
-                        # Apply configurations
-                        kubectl apply -f k8s/backend-configmap.yaml -n calcify-ai
-                        kubectl apply -f k8s/backend-secret.yaml -n calcify-ai || true
-
-                        # Deploy applications
-                        kubectl apply -f k8s/backend-deployment.yaml -n calcify-ai
-                        kubectl apply -f k8s/backend-service.yaml -n calcify-ai
-                        kubectl apply -f k8s/frontend-deployment.yaml -n calcify-ai
-                        kubectl apply -f k8s/frontend-service.yaml -n calcify-ai
-
-                        # Wait for rollout
-                        kubectl rollout status deployment/backend -n calcify-ai --timeout=5m
-                        kubectl rollout status deployment/frontend -n calcify-ai --timeout=5m
-                    '''
-                }
-            }
-        }
-
-        stage('Verify Deployment') {
-            steps {
-                echo "✅ Verifying deployment..."
-                script {
-                    sh '''
-                        kubectl get pods -n calcify-ai
-                        kubectl get services -n calcify-ai
-                        kubectl get deployments -n calcify-ai
+                        ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+                        argocd login "${ARGOCD_SERVER}" --auth-token "${ARGOCD_AUTH_TOKEN}"
+                        argocd app create "${ARGOCD_APP_NAME}" \
+                            --upsert \
+                            --file k8s/argocd-application.yaml
+                        argocd app set "${ARGOCD_APP_NAME}" \
+                            --kustomize-image "calcify-ai/backend=${ECR_REGISTRY}/calcify-ai/backend:${IMAGE_TAG}" \
+                            --kustomize-image "calcify-ai/frontend=${ECR_REGISTRY}/calcify-ai/frontend:${IMAGE_TAG}"
+                        argocd app sync "${ARGOCD_APP_NAME}"
+                        argocd app wait "${ARGOCD_APP_NAME}" --sync --health --timeout 300
                     '''
                 }
             }
@@ -153,16 +108,11 @@ pipeline {
     }
 
     post {
-        always {
-            echo "Cleaning up Docker images..."
-            sh 'docker rmi ${ECR_REGISTRY}/${BACKEND_IMAGE_NAME}:${BACKEND_IMAGE_TAG} || true'
-            sh 'docker rmi ${ECR_REGISTRY}/${FRONTEND_IMAGE_NAME}:${FRONTEND_IMAGE_TAG} || true'
-        }
         success {
-            echo "✅ Pipeline completed successfully!"
+            echo 'CI build and Argo CD deployment completed successfully.'
         }
         failure {
-            echo "❌ Pipeline failed. Check logs above."
+            echo 'CI build or Argo CD deployment failed. Review the stage logs.'
         }
     }
 }

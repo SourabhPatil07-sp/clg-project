@@ -1,9 +1,14 @@
 # 1. Build stage
 FROM node:20-alpine AS build
+
 WORKDIR /app
+
 COPY package*.json ./
+
 RUN npm ci --prefer-offline --no-audit
+
 COPY . .
+
 RUN npm run build
 
 # 2. Serve with Nginx

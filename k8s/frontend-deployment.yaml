@@ -4,7 +4,7 @@ metadata:
   name: frontend
   namespace: calcify-ai
 spec:
-  replicas: 3
+  replicas: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -23,7 +23,7 @@ spec:
     spec:
       containers:
       - name: frontend
-        image: ECR_REGISTRY/calcify-ai/frontend:IMAGE_TAG
+        image: calcify-ai/frontend:latest
         imagePullPolicy: Always
         ports:
         - containerPort: 80

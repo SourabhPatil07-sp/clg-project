@@ -4,31 +4,38 @@
 
 set -e
 
-CLUSTER_NAME="calcify-Ai-cluster"
-AWS_REGION="us-east-1"
-NODE_GROUP_NAME="calcify-ai-nodes"
+: "${AWS_REGION:?Set AWS_REGION in your shell environment}"
+: "${EKS_CLUSTER_ROLE_ARN:?Set EKS_CLUSTER_ROLE_ARN in your shell environment}"
+: "${EKS_SUBNET_IDS:?Set EKS_SUBNET_IDS to comma-separated subnet IDs}"
+: "${EKS_VERSION:?Set EKS_VERSION to a Kubernetes version supported by EKS}"
+
+CLUSTER_NAME="${EKS_CLUSTER_NAME:-calcify-Ai-cluster}"
 
 echo "🔧 Setting up AWS EKS cluster..."
 
 # Check if cluster exists
-if aws eks describe-cluster --name ${CLUSTER_NAME} --region ${AWS_REGION} 2>/dev/null; then
+if aws eks describe-cluster \
+    --name "${CLUSTER_NAME}" \
+    --region "${AWS_REGION}" \
+    --query 'cluster.status' \
+    --output text >/dev/null; then
     echo "✅ Cluster already exists: ${CLUSTER_NAME}"
 else
     echo "📦 Creating EKS cluster..."
     aws eks create-cluster \
-        --name ${CLUSTER_NAME} \
-        --version 1.28 \
-        --roleArn arn:aws:iam::089959488660:role/eks-service-role \
-        --resourcesVpcConfig subnetIds=subnet-xxxxx,subnet-xxxxx \
-        --region ${AWS_REGION}
+        --name "${CLUSTER_NAME}" \
+        --version "${EKS_VERSION}" \
+        --role-arn "${EKS_CLUSTER_ROLE_ARN}" \
+        --resources-vpc-config "subnetIds=${EKS_SUBNET_IDS}" \
+        --region "${AWS_REGION}"
     
     echo "⏳ Waiting for cluster to be active..."
-    aws eks wait cluster-active --name ${CLUSTER_NAME} --region ${AWS_REGION}
+    aws eks wait cluster-active --name "${CLUSTER_NAME}" --region "${AWS_REGION}"
 fi
 
 # Configure kubectl
 echo "⚙️  Configuring kubectl..."
-aws eks update-kubeconfig --name ${CLUSTER_NAME} --region ${AWS_REGION}
+aws eks update-kubeconfig --name "${CLUSTER_NAME}" --region "${AWS_REGION}"
 
 # Create namespace
 echo "📝 Creating calcify-ai namespace..."
