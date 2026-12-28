@@ -96,7 +96,8 @@ pipeline {
                         : "${ARGOCD_SERVER:?Set ARGOCD_SERVER in Jenkins environment}"
 
                         ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
-                        argocd login "${ARGOCD_SERVER}" --auth-token "${ARGOCD_AUTH_TOKEN}"
+                        argocd login "${ARGOCD_SERVER}" --auth-token "${ARGOCD_AUTH_TOKEN}" \
+                           --plaintext
                         argocd app create "${ARGOCD_APP_NAME}" \
                             --upsert \
                             --file k8s/argocd-application.yaml
