@@ -1,5 +1,7 @@
 pipeline {
-    agent any
+    agent {
+        label 'aws-k8s-agent'
+    }
 
     tools {
         nodejs 'NodeJS-20'
