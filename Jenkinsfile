@@ -19,6 +19,9 @@ pipeline {
         AWS_CREDENTIALS_ID = 'aws-2'
         ARGOCD_CREDENTIALS_ID = 'argocd-auth-token'
         ARGOCD_APP_NAME = 'calcify-ai'
+        AWS_ACCOUNT_ID = '011877214278'
+        AWS_REGION = 'ap-south-1'
+         ARGOCD_SERVER='13.232.90.140:31842'
     }
 
     stages {
