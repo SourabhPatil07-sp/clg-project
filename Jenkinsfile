@@ -112,7 +112,6 @@ pipeline {
                         argocd_cli app set "${ARGOCD_APP_NAME}" \
                             --kustomize-image "calcify-ai/backend=${ECR_REGISTRY}/${ECR_REPOSITORY}:backend-${IMAGE_TAG}" \
                             --kustomize-image "calcify-ai/frontend=${ECR_REGISTRY}/${ECR_REPOSITORY}:frontend-${IMAGE_TAG}"
-                        argocd_cli app sync "${ARGOCD_APP_NAME}"
                         argocd_cli app wait "${ARGOCD_APP_NAME}" --sync --health --timeout 300
                     '''
                 }
