@@ -99,18 +99,21 @@ pipeline {
                         : "${AWS_ACCOUNT_ID:?Set AWS_ACCOUNT_ID in Jenkins environment}"
                         : "${AWS_REGION:?Set AWS_REGION in Jenkins environment}"
                         : "${ARGOCD_SERVER:?Set ARGOCD_SERVER in Jenkins environment}"
+                        : "${ARGOCD_AUTH_TOKEN:?Set the Jenkins Argo CD token credential}"
 
                         ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
-                        argocd login "${ARGOCD_SERVER}" --auth-token "${ARGOCD_AUTH_TOKEN}" \
-                           --insecure
-                        argocd app create "${ARGOCD_APP_NAME}" \
+                        argocd_cli() {
+                            argocd --server "${ARGOCD_SERVER}" --insecure "$@"
+                        }
+
+                        argocd_cli app create "${ARGOCD_APP_NAME}" \
                             --upsert \
                             --file k8s/argocd-application.yaml
-                        argocd app set "${ARGOCD_APP_NAME}" \
+                        argocd_cli app set "${ARGOCD_APP_NAME}" \
                             --kustomize-image "calcify-ai/backend=${ECR_REGISTRY}/${ECR_REPOSITORY}:backend-${IMAGE_TAG}" \
                             --kustomize-image "calcify-ai/frontend=${ECR_REGISTRY}/${ECR_REPOSITORY}:frontend-${IMAGE_TAG}"
-                        argocd app sync "${ARGOCD_APP_NAME}"
-                        argocd app wait "${ARGOCD_APP_NAME}" --sync --health --timeout 300
+                        argocd_cli app sync "${ARGOCD_APP_NAME}"
+                        argocd_cli app wait "${ARGOCD_APP_NAME}" --sync --health --timeout 300
                     '''
                 }
             }
