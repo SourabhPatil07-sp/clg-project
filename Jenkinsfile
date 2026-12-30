@@ -21,7 +21,7 @@ pipeline {
         ARGOCD_APP_NAME = 'calcify-ai'
         AWS_ACCOUNT_ID = '011877214278'
         AWS_REGION = 'ap-south-1'
-        ARGOCD_SERVER='13.232.90.140:30580'
+        ARGOCD_SERVER='13.203.203.54:30580'
     }
 
     stages {
@@ -97,7 +97,7 @@ pipeline {
 
                         ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
                         argocd login "${ARGOCD_SERVER}" --auth-token "${ARGOCD_AUTH_TOKEN}" \
-                           --plaintext
+                           --insecure
                         argocd app create "${ARGOCD_APP_NAME}" \
                             --upsert \
                             --file k8s/argocd-application.yaml
