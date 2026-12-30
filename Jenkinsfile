@@ -1,10 +1,6 @@
 pipeline {
     agent any
 
-    tools {
-        nodejs 'NodeJS-20'
-    }
-
     triggers {
         githubPush()
     }
@@ -34,16 +30,6 @@ pipeline {
             }
         }
 
-        stage('Frontend checks') {
-            steps {
-                dir('frontend') {
-                    sh 'npm ci'
-                    sh 'npm run lint'
-                    sh 'npm run build'
-                }
-            }
-        }
-
         stage('Backend checks') {
             steps {
                 dir('backend') {
@@ -60,6 +46,7 @@ pipeline {
                 ]]) {
                     sh '''
                         set -eu
+                        export DOCKER_BUILDKIT=1
                         : "${AWS_ACCOUNT_ID:?Set AWS_ACCOUNT_ID in Jenkins environment}"
                         : "${AWS_REGION:?Set AWS_REGION in Jenkins environment}"
 
@@ -76,8 +63,26 @@ pipeline {
 
                         docker build -t "${BACKEND_IMAGE}" ./backend
                         docker build -t "${FRONTEND_IMAGE}" ./frontend
-                        docker push "${BACKEND_IMAGE}"
-                        docker push "${FRONTEND_IMAGE}"
+
+                        docker push "${BACKEND_IMAGE}" &
+                        BACKEND_PUSH_PID=$!
+                        docker push "${FRONTEND_IMAGE}" &
+                        FRONTEND_PUSH_PID=$!
+
+                        if wait "${BACKEND_PUSH_PID}"; then
+                            BACKEND_PUSH_STATUS=0
+                        else
+                            BACKEND_PUSH_STATUS=$?
+                        fi
+                        if wait "${FRONTEND_PUSH_PID}"; then
+                            FRONTEND_PUSH_STATUS=0
+                        else
+                            FRONTEND_PUSH_STATUS=$?
+                        fi
+
+                        if [ "${BACKEND_PUSH_STATUS}" -ne 0 ] || [ "${FRONTEND_PUSH_STATUS}" -ne 0 ]; then
+                            exit 1
+                        fi
                     '''
                 }
             }

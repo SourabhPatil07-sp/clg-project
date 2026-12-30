@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1.7
+
 # 1. Build stage
 FROM node:20-alpine AS build
 
@@ -5,11 +7,11 @@ WORKDIR /app
 
 COPY package*.json ./
 
-RUN npm ci --prefer-offline --no-audit
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --no-audit
 
 COPY . .
 
-RUN npm run build
+RUN npm run lint && npm run build
 
 # 2. Serve with Nginx
 FROM nginx:1.26-alpine
