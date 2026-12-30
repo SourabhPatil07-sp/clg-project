@@ -26,7 +26,7 @@ spec:
 
       containers:
       - name: backend
-        image: 011877214278.dkr.ecr.ap-south-1.amazonaws.com/demo-docker/docker-repo:latest
+        image: calcify-ai/backend:latest
         imagePullPolicy: Always
         ports:
         - containerPort: 8000
