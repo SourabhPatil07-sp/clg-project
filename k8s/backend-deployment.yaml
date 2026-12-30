@@ -21,9 +21,12 @@ spec:
         tier: api
         version: "1.0"
     spec:
+      imagePullSecrets:
+        - name: ecr-secret
+
       containers:
       - name: backend
-        image: calcify-ai/backend:latest
+        image: 011877214278.dkr.ecr.ap-south-1.amazonaws.com/demo-docker/docker-repo:latest
         imagePullPolicy: Always
         ports:
         - containerPort: 8000
